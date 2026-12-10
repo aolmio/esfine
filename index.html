@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Film Negative Converter</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  body {
+    background-color: #121212;
+    color: #e0e0e0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 30px 20px;
+    min-height: 100vh;
+  }
+  h1 {
+    margin-bottom: 20px;
+    font-size: 1.8rem;
+    font-weight: 600;
+  }
+  .container {
+    background: #1e1e1e;
+    padding: 25px;
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    max-width: 900px;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .controls-top {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 15px;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid #333;
+    padding-bottom: 20px;
+  }
+  input[type="file"] {
+    display: none;
+  }
+  .btn {
+    background: #3b82f6;
+    color: white;
+    padding: 10px 18px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.95rem;
+    font-weight: 500;
+    border: none;
+    transition: background 0.2s;
+    display: inline-block;
+  }
+  .btn:hover {
+    background: #2563eb;
+  }
+  .btn-secondary {
+    background: #374151;
+  }
+  .btn-secondary:hover {
+    background: #4b5563;
+  }
+  .btn-success {
+    background: #10b981;
+  }
+  .btn-success:hover {
+    background: #059669;
+  }
+  .btn:disabled {
+    background: #555;
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+  .sliders {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 15px;
+  }
+  .control-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .control-group label {
+    font-size: 0.85rem;
+    color: #aaa;
+    display: flex;
+    justify-content: space-between;
+  }
+  input[type="range"] {
+    width: 100%;
+    accent-color: #3b82f6;
+  }
+  .canvas-wrapper {
+    width: 100%;
+    min-height: 300px;
+    background: #141414;
+    border: 2px dashed #333;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    position: relative;
+  }
+  canvas {
+    max-width: 100%;
+    max-height: 70vh;
+    display: none;
+  }
+  .placeholder {
+    color: #666;
+    font-size: 1rem;
+  }
+</style>
+</head>
+<body>
+
+  <h1>Film Negative to Positive Converter</h1>
+
+  <div class="container">
+    <div class="controls-top">
+      <div>
+        <label for="upload" class="btn">Import Negative Photo</label>
+        <input type="file" id="upload" accept="image/*">
+      </div>
+      <div style="display: flex; gap: 10px;">
+        <button id="toggleOriginal" class="btn btn-secondary" disabled>Hold for Original</button>
+        <button id="resetBtn" class="btn btn-secondary" disabled>Reset Adjustments</button>
+        <button id="downloadBtn" class="btn btn-success" disabled>Download Photo</button>
+      </div>
+    </div>
+
+    <div class="sliders">
+      <div class="control-group">
+        <label>Film Mask Removal (Orange Tint) <span id="maskVal">100%</span></label>
+        <input type="range" id="maskRemoval" min="0" max="100" value="100" disabled>
+      </div>
+      <div class="control-group">
+        <label>Color Saturation <span id="satVal">125%</span></label>
+        <input type="range" id="saturation" min="0" max="250" value="125" disabled>
+      </div>
+      <div class="control-group">
+        <label>Contrast <span id="conVal">110%</span></label>
+        <input type="range" id="contrast" min="50" max="200" value="110" disabled>
+      </div>
+      <div class="control-group">
+        <label>Brightness <span id="briVal">100%</span></label>
+        <input type="range" id="brightness" min="50" max="150" value="100" disabled>
+      </div>
+      <div class="control-group">
+        <label>Warmth (Red/Blue Balance) <span id="tempVal">0</span></label>
+        <input type="range" id="temperature" min="-50" max="50" value="0" disabled>
+      </div>
+      <div class="control-group">
+        <label>Tint (Green/Magenta) <span id="tintVal">0</span></label>
+        <input type="range" id="tint" min="-50" max="50" value="0" disabled>
+      </div>
+    </div>
+
+    <div class="canvas-wrapper">
+      <span class="placeholder" id="placeholder">Upload a film negative image to begin</span>
+      <canvas id="canvas"></canvas>
+    </div>
+  </div>
+
+<script>
+  const upload = document.getElementById('upload');
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const placeholder = document.getElementById('placeholder');
+
+  const maskRemoval = document.getElementById('maskRemoval');
+  const saturation = document.getElementById('saturation');
+  const contrast = document.getElementById('contrast');
+  const brightness = document.getElementById('brightness');
+  const temperature = document.getElementById('temperature');
+  const tint = document.getElementById('tint');
+
+  const resetBtn = document.getElementById('resetBtn');
+  const downloadBtn = document.getElementById('downloadBtn');
+  const toggleOriginal = document.getElementById('toggleOriginal');
+
+  let originalImage = null;
+  let originalData = null;
+  let channelBounds = { rMin: 0, rMax: 255, gMin: 0, gMax: 255, bMin: 0, bMax: 255 };
+
+  upload.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = () => {
+        originalImage = img;
+        canvas.width = img.width;
+        canvas.height = img.height;
+        ctx.drawImage(img, 0, 0);
+        originalData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+
+        analyzeChannels(originalData.data);
+        enableControls();
+        processImage();
+
+        placeholder.style.display = 'none';
+        canvas.style.display = 'block';
+      };
+      img.src = event.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+  function enableControls() {
+    [maskRemoval, saturation, contrast, brightness, temperature, tint, resetBtn, downloadBtn, toggleOriginal]
+      .forEach(el => el.disabled = false);
+  }
+
+  function analyzeChannels(data) {
+    const rHist = new Uint32Array(256);
+    const gHist = new Uint32Array(256);
+    const bHist = new Uint32Array(256);
+    const totalPixels = data.length / 4;
+
+    for (let i = 0; i < data.length; i += 4) {
+      rHist[255 - data[i]]++;
+      gHist[255 - data[i + 1]]++;
+      bHist[255 - data[i + 2]]++;
+    }
+
+    const lowCut = totalPixels * 0.005;
+    const highCut = totalPixels * 0.995;
+
+    function getBounds(hist) {
+      let count = 0;
+      let min = 0;
+      let max = 255;
+      for (let i = 0; i < 256; i++) {
+        count += hist[i];
+        if (count >= lowCut) {
+          min = i;
+          break;
+        }
+      }
+      count = 0;
+      for (let i = 0; i < 256; i++) {
+        count += hist[i];
+        if (count >= highCut) {
+          max = i;
+          break;
+        }
+      }
+      return { min, max: max > min ? max : min + 1 };
+    }
+
+    const r = getBounds(rHist);
+    const g = getBounds(gHist);
+    const b = getBounds(bHist);
+
+    channelBounds = {
+      rMin: r.min, rMax: r.max,
+      gMin: g.min, gMax: g.max,
+      bMin: b.min, bMax: b.max
+    };
+  }
+
+  function processImage() {
+    if (!originalData) return;
+
+    const maskAmt = parseFloat(maskRemoval.value) / 100;
+    const satAmt = parseFloat(saturation.value) / 100;
+    const conAmt = parseFloat(contrast.value) / 100;
+    const briAmt = (parseFloat(brightness.value) - 100) * 2.55;
+    const tempAmt = parseFloat(temperature.value);
+    const tintAmt = parseFloat(tint.value);
+
+    document.getElementById('maskVal').textContent = maskRemoval.value + '%';
+    document.getElementById('satVal').textContent = saturation.value + '%';
+    document.getElementById('conVal').textContent = contrast.value + '%';
+    document.getElementById('briVal').textContent = brightness.value + '%';
+    document.getElementById('tempVal').textContent = temperature.value;
+    document.getElementById('tintVal').textContent = tint.value;
+
+    const src = originalData.data;
+    const output = ctx.createImageData(canvas.width, canvas.height);
+    const dst = output.data;
+
+    const { rMin, rMax, gMin, gMax, bMin, bMax } = channelBounds;
+    const rRange = rMax - rMin;
+    const gRange = gMax - gMin;
+    const bRange = bMax - bMin;
+
+    const conFactor = (259 * (conAmt * 128 + 255)) / (255 * (259 - conAmt * 128));
+
+    for (let i = 0; i < src.length; i += 4) {
+      let r = 255 - src[i];
+      let g = 255 - src[i + 1];
+      let b = 255 - src[i + 2];
+
+      let rNorm = ((r - rMin) / rRange) * 255;
+      let gNorm = ((g - gMin) / gRange) * 255;
+      let bNorm = ((b - bMin) / bRange) * 255;
+
+      r = r * (1 - maskAmt) + rNorm * maskAmt;
+      g = g * (1 - maskAmt) + gNorm * maskAmt;
+      b = b * (1 - maskAmt) + bNorm * maskAmt;
+
+      r += tempAmt + briAmt;
+      g += tintAmt + briAmt;
+      b -= tempAmt - briAmt;
+
+      r = (r - 128) * conAmt + 128;
+      g = (g - 128) * conAmt + 128;
+      b = (b - 128) * conAmt + 128;
+
+      const gray = 0.299 * r + 0.587 * g + 0.114 * b;
+      r = gray + satAmt * (r - gray);
+      g = gray + satAmt * (g - gray);
+      b = gray + satAmt * (b - gray);
+
+      dst[i] = Math.min(255, Math.max(0, r));
+      dst[i + 1] = Math.min(255, Math.max(0, g));
+      dst[i + 2] = Math.min(255, Math.max(0, b));
+      dst[i + 3] = src[i + 3];
+    }
+
+    ctx.putImageData(output, 0, 0);
+  }
+
+  [maskRemoval, saturation, contrast, brightness, temperature, tint].forEach(slider => {
+    slider.addEventListener('input', processImage);
+  });
+
+  resetBtn.addEventListener('click', () => {
+    maskRemoval.value = 100;
+    saturation.value = 125;
+    contrast.value = 110;
+    brightness.value = 100;
+    temperature.value = 0;
+    tint.value = 0;
+    processImage();
+  });
+
+  toggleOriginal.addEventListener('mousedown', () => {
+    if (originalData) ctx.putImageData(originalData, 0, 0);
+  });
+  toggleOriginal.addEventListener('mouseup', processImage);
+  toggleOriginal.addEventListener('mouseleave', processImage);
+  toggleOriginal.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    if (originalData) ctx.putImageData(originalData, 0, 0);
+  });
+  toggleOriginal.addEventListener('touchend', processImage);
+
+  downloadBtn.addEventListener('click', () => {
+    const link = document.createElement('a');
+    link.download = 'converted-photo.png';
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  });
+</script>
+</body>
+</html>
