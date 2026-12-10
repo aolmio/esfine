@@ -67,6 +67,7 @@
     display: inline-block;
     user-select: none;
     -webkit-user-select: none;
+    text-decoration: none;
   }
   .btn:hover {
     background: #2563eb;
@@ -139,11 +140,48 @@
     text-align: center;
   }
   .hint {
-    font-size: 0.8rem;
-    color: #888;
-    margin-top: 8px;
+    font-size: 0.85rem;
+    color: #10b981;
+    margin-top: 12px;
     display: none;
     text-align: center;
+    font-weight: 500;
+  }
+  .modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 1000;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .modal-overlay img {
+    max-width: 100%;
+    max-height: 75vh;
+    border-radius: 8px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.8);
+    -webkit-touch-callout: default;
+  }
+  .modal-text {
+    color: #fff;
+    margin-top: 16px;
+    font-size: 1rem;
+    text-align: center;
+    line-height: 1.4;
+  }
+  .modal-close {
+    margin-top: 16px;
+    background: #ef4444;
+    color: white;
+    border: none;
+    padding: 10px 24px;
+    border-radius: 8px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
   }
 </style>
 </head>
@@ -195,8 +233,14 @@
       <span class="placeholder" id="placeholder">Upload a film negative image to begin</span>
       <canvas id="canvas"></canvas>
       <img id="previewImg" alt="Converted Photo">
-      <span class="hint" id="saveHint">iPhone/Mobile: Tap "Save / Download" or press & hold the image to Save to Photos</span>
+      <span class="hint" id="saveHint">iPhone/Mobile: Press & hold the photo above and tap "Save to Photos", or tap Save / Download</span>
     </div>
+  </div>
+
+  <div class="modal-overlay" id="saveModal">
+    <img id="modalImg" alt="Save Photo">
+    <p class="modal-text">Press and hold the photo above,<br>then tap <strong>"Save to Photos"</strong> or <strong>"Download Image"</strong>.</p>
+    <button class="modal-close" id="closeModal">Done</button>
   </div>
 
 <script>
@@ -206,6 +250,10 @@
   const previewImg = document.getElementById('previewImg');
   const placeholder = document.getElementById('placeholder');
   const saveHint = document.getElementById('saveHint');
+
+  const saveModal = document.getElementById('saveModal');
+  const modalImg = document.getElementById('modalImg');
+  const closeModal = document.getElementById('closeModal');
 
   const maskRemoval = document.getElementById('maskRemoval');
   const saturation = document.getElementById('saturation');
@@ -220,8 +268,7 @@
 
   let originalData = null;
   let originalDataUrl = '';
-  let currentBlob = null;
-  let currentObjectUrl = null;
+  let processedDataUrl = '';
   let channelBounds = { rMin: 0, rMax: 255, gMin: 0, gMax: 255, bMin: 0, bMax: 255 };
 
   upload.addEventListener('change', (e) => {
@@ -232,7 +279,7 @@
     reader.onload = (event) => {
       const img = new Image();
       img.onload = () => {
-        const maxDim = 2500;
+        const maxDim = 2000;
         let w = img.width;
         let h = img.height;
         if (w > maxDim || h > maxDim) {
@@ -249,7 +296,7 @@
         canvas.height = h;
         ctx.drawImage(img, 0, 0, w, h);
         originalData = ctx.getImageData(0, 0, w, h);
-        originalDataUrl = canvas.toDataURL('image/jpeg', 0.92);
+        originalDataUrl = canvas.toDataURL('image/jpeg', 0.9);
 
         analyzeChannels(originalData.data);
         enableControls();
@@ -376,14 +423,8 @@
     }
 
     ctx.putImageData(output, 0, 0);
-
-    canvas.toBlob((blob) => {
-      if (!blob) return;
-      currentBlob = blob;
-      if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
-      currentObjectUrl = URL.createObjectURL(blob);
-      previewImg.src = currentObjectUrl;
-    }, 'image/jpeg', 0.95);
+    processedDataUrl = canvas.toDataURL('image/jpeg', 0.92);
+    previewImg.src = processedDataUrl;
   }
 
   [maskRemoval, saturation, contrast, brightness, temperature, tint].forEach(slider => {
@@ -405,7 +446,7 @@
   }
 
   function showProcessed() {
-    if (currentObjectUrl) previewImg.src = currentObjectUrl;
+    if (processedDataUrl) previewImg.src = processedDataUrl;
   }
 
   toggleOriginal.addEventListener('mousedown', showOriginal);
@@ -417,31 +458,51 @@
   });
   toggleOriginal.addEventListener('touchend', showProcessed);
 
+  function dataURLtoBlob(dataurl) {
+    const arr = dataurl.split(',');
+    const mime = arr[0].match(/:(.*?);/)[1];
+    const bstr = atob(arr[1]);
+    let n = bstr.length;
+    const u8arr = new Uint8Array(n);
+    while (n--) {
+      u8arr[n] = bstr.charCodeAt(n);
+    }
+    return new Blob([u8arr], { type: mime });
+  }
+
   downloadBtn.addEventListener('click', async () => {
-    if (!currentBlob) return;
+    if (!processedDataUrl) return;
 
-    const fileName = 'converted-photo.jpg';
-    const file = new File([currentBlob], fileName, { type: 'image/jpeg' });
-    const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isAndroid = /Android/i.test(navigator.userAgent);
 
-    if (isMobile && navigator.canShare && navigator.canShare({ files: [file] })) {
+    if (isIOS || isAndroid) {
       try {
-        await navigator.share({
-          files: [file],
-          title: 'Converted Photo'
-        });
-        return;
-      } catch (err) {
-        if (err.name === 'AbortError') return;
+        const blob = dataURLtoBlob(processedDataUrl);
+        const file = new File([blob], 'converted-photo.jpg', { type: 'image/jpeg' });
+        if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file] });
+          return;
+        }
+      } catch (e) {
+        if (e.name === 'AbortError') return;
       }
+
+      modalImg.src = processedDataUrl;
+      saveModal.style.display = 'flex';
+      return;
     }
 
     const link = document.createElement('a');
-    link.href = currentObjectUrl;
-    link.download = fileName;
+    link.href = processedDataUrl;
+    link.download = 'converted-photo.jpg';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  });
+
+  closeModal.addEventListener('click', () => {
+    saveModal.style.display = 'none';
   });
 </script>
 </body>
