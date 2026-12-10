@@ -17,17 +17,18 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 30px 20px;
+    padding: 25px 15px;
     min-height: 100vh;
   }
   h1 {
     margin-bottom: 20px;
-    font-size: 1.8rem;
+    font-size: 1.6rem;
     font-weight: 600;
+    text-align: center;
   }
   .container {
     background: #1e1e1e;
-    padding: 25px;
+    padding: 20px;
     border-radius: 12px;
     box-shadow: 0 8px 24px rgba(0,0,0,0.5);
     max-width: 900px;
@@ -39,11 +40,16 @@
   .controls-top {
     display: flex;
     flex-wrap: wrap;
-    gap: 15px;
+    gap: 12px;
     align-items: center;
     justify-content: space-between;
     border-bottom: 1px solid #333;
     padding-bottom: 20px;
+  }
+  .action-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
   input[type="file"] {
     display: none;
@@ -51,14 +57,16 @@
   .btn {
     background: #3b82f6;
     color: white;
-    padding: 10px 18px;
-    border-radius: 6px;
+    padding: 10px 16px;
+    border-radius: 8px;
     cursor: pointer;
-    font-size: 0.95rem;
+    font-size: 0.9rem;
     font-weight: 500;
     border: none;
     transition: background 0.2s;
     display: inline-block;
+    user-select: none;
+    -webkit-user-select: none;
   }
   .btn:hover {
     background: #2563eb;
@@ -82,7 +90,7 @@
   }
   .sliders {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
     gap: 15px;
   }
   .control-group {
@@ -99,27 +107,43 @@
   input[type="range"] {
     width: 100%;
     accent-color: #3b82f6;
+    height: 24px;
   }
   .canvas-wrapper {
     width: 100%;
-    min-height: 300px;
+    min-height: 280px;
     background: #141414;
     border: 2px dashed #333;
     border-radius: 8px;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
     overflow: hidden;
     position: relative;
+    padding: 10px;
   }
   canvas {
+    display: none;
+  }
+  #previewImg {
     max-width: 100%;
     max-height: 70vh;
     display: none;
+    border-radius: 4px;
+    -webkit-touch-callout: default;
   }
   .placeholder {
     color: #666;
-    font-size: 1rem;
+    font-size: 0.95rem;
+    text-align: center;
+  }
+  .hint {
+    font-size: 0.8rem;
+    color: #888;
+    margin-top: 8px;
+    display: none;
+    text-align: center;
   }
 </style>
 </head>
@@ -133,10 +157,10 @@
         <label for="upload" class="btn">Import Negative Photo</label>
         <input type="file" id="upload" accept="image/*">
       </div>
-      <div style="display: flex; gap: 10px;">
+      <div class="action-buttons">
         <button id="toggleOriginal" class="btn btn-secondary" disabled>Hold for Original</button>
-        <button id="resetBtn" class="btn btn-secondary" disabled>Reset Adjustments</button>
-        <button id="downloadBtn" class="btn btn-success" disabled>Download Photo</button>
+        <button id="resetBtn" class="btn btn-secondary" disabled>Reset</button>
+        <button id="downloadBtn" class="btn btn-success" disabled>Save / Download</button>
       </div>
     </div>
 
@@ -170,6 +194,8 @@
     <div class="canvas-wrapper">
       <span class="placeholder" id="placeholder">Upload a film negative image to begin</span>
       <canvas id="canvas"></canvas>
+      <img id="previewImg" alt="Converted Photo">
+      <span class="hint" id="saveHint">iPhone/Mobile: Tap "Save / Download" or press & hold the image to Save to Photos</span>
     </div>
   </div>
 
@@ -177,7 +203,9 @@
   const upload = document.getElementById('upload');
   const canvas = document.getElementById('canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const previewImg = document.getElementById('previewImg');
   const placeholder = document.getElementById('placeholder');
+  const saveHint = document.getElementById('saveHint');
 
   const maskRemoval = document.getElementById('maskRemoval');
   const saturation = document.getElementById('saturation');
@@ -190,8 +218,10 @@
   const downloadBtn = document.getElementById('downloadBtn');
   const toggleOriginal = document.getElementById('toggleOriginal');
 
-  let originalImage = null;
   let originalData = null;
+  let originalDataUrl = '';
+  let currentBlob = null;
+  let currentObjectUrl = null;
   let channelBounds = { rMin: 0, rMax: 255, gMin: 0, gMax: 255, bMin: 0, bMax: 255 };
 
   upload.addEventListener('change', (e) => {
@@ -202,18 +232,32 @@
     reader.onload = (event) => {
       const img = new Image();
       img.onload = () => {
-        originalImage = img;
-        canvas.width = img.width;
-        canvas.height = img.height;
-        ctx.drawImage(img, 0, 0);
-        originalData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const maxDim = 2500;
+        let w = img.width;
+        let h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w > h) {
+            h = Math.round((h * maxDim) / w);
+            w = maxDim;
+          } else {
+            w = Math.round((w * maxDim) / h);
+            h = maxDim;
+          }
+        }
+
+        canvas.width = w;
+        canvas.height = h;
+        ctx.drawImage(img, 0, 0, w, h);
+        originalData = ctx.getImageData(0, 0, w, h);
+        originalDataUrl = canvas.toDataURL('image/jpeg', 0.92);
 
         analyzeChannels(originalData.data);
         enableControls();
         processImage();
 
         placeholder.style.display = 'none';
-        canvas.style.display = 'block';
+        previewImg.style.display = 'block';
+        saveHint.style.display = 'block';
       };
       img.src = event.target.result;
     };
@@ -299,8 +343,6 @@
     const gRange = gMax - gMin;
     const bRange = bMax - bMin;
 
-    const conFactor = (259 * (conAmt * 128 + 255)) / (255 * (259 - conAmt * 128));
-
     for (let i = 0; i < src.length; i += 4) {
       let r = 255 - src[i];
       let g = 255 - src[i + 1];
@@ -334,6 +376,14 @@
     }
 
     ctx.putImageData(output, 0, 0);
+
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      currentBlob = blob;
+      if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
+      currentObjectUrl = URL.createObjectURL(blob);
+      previewImg.src = currentObjectUrl;
+    }, 'image/jpeg', 0.95);
   }
 
   [maskRemoval, saturation, contrast, brightness, temperature, tint].forEach(slider => {
@@ -350,22 +400,48 @@
     processImage();
   });
 
-  toggleOriginal.addEventListener('mousedown', () => {
-    if (originalData) ctx.putImageData(originalData, 0, 0);
-  });
-  toggleOriginal.addEventListener('mouseup', processImage);
-  toggleOriginal.addEventListener('mouseleave', processImage);
+  function showOriginal() {
+    if (originalDataUrl) previewImg.src = originalDataUrl;
+  }
+
+  function showProcessed() {
+    if (currentObjectUrl) previewImg.src = currentObjectUrl;
+  }
+
+  toggleOriginal.addEventListener('mousedown', showOriginal);
+  toggleOriginal.addEventListener('mouseup', showProcessed);
+  toggleOriginal.addEventListener('mouseleave', showProcessed);
   toggleOriginal.addEventListener('touchstart', (e) => {
     e.preventDefault();
-    if (originalData) ctx.putImageData(originalData, 0, 0);
+    showOriginal();
   });
-  toggleOriginal.addEventListener('touchend', processImage);
+  toggleOriginal.addEventListener('touchend', showProcessed);
 
-  downloadBtn.addEventListener('click', () => {
+  downloadBtn.addEventListener('click', async () => {
+    if (!currentBlob) return;
+
+    const fileName = 'converted-photo.jpg';
+    const file = new File([currentBlob], fileName, { type: 'image/jpeg' });
+    const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+
+    if (isMobile && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: 'Converted Photo'
+        });
+        return;
+      } catch (err) {
+        if (err.name === 'AbortError') return;
+      }
+    }
+
     const link = document.createElement('a');
-    link.download = 'converted-photo.png';
-    link.href = canvas.toDataURL('image/png');
+    link.href = currentObjectUrl;
+    link.download = fileName;
+    document.body.appendChild(link);
     link.click();
+    document.body.removeChild(link);
   });
 </script>
 </body>
